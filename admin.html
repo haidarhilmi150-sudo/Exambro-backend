@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Exambro — Panel Admin/Operator</title>
+<style>
+  :root {
+    --bg: #0f172a; --card: #1e293b; --card2: #273449; --text: #e2e8f0; --muted: #94a3b8;
+    --green: #22c55e; --red: #ef4444; --yellow: #eab308; --accent: #3b82f6; --border: #334155;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,Roboto,Arial,sans-serif; background:var(--bg); color:var(--text); }
+  input, select, textarea {
+    width:100%; padding:10px; margin:4px 0 10px; border-radius:8px; border:1px solid var(--border);
+    background:#0f172a; color:var(--text); font-size:14px;
+  }
+  label { font-size:12px; color:var(--muted); display:block; margin-top:6px; }
+  button {
+    padding:9px 14px; border-radius:8px; border:none; font-size:13px; font-weight:600; cursor:pointer;
+  }
+  .btn-primary { background:var(--accent); color:#fff; }
+  .btn-green { background:var(--green); color:#052e16; }
+  .btn-muted { background:var(--border); color:var(--text); }
+  .btn-red { background:var(--red); color:#fff; }
+  .btn-sm { padding:6px 10px; font-size:12px; margin-right:6px; margin-bottom:4px; }
+
+  #loginBox { max-width:320px; margin:60px auto; background:var(--card); padding:24px; border-radius:12px; }
+  #app { display:none; padding:12px 14px 60px; max-width:960px; margin:0 auto; }
+
+  h1 { font-size:19px; margin:4px 0 2px; }
+  .subtitle { color:var(--muted); font-size:12px; margin-bottom:14px; }
+
+  .tabs { display:flex; gap:6px; overflow-x:auto; padding-bottom:8px; margin-bottom:14px; border-bottom:1px solid var(--border); }
+  .tab-btn {
+    background:none; color:var(--muted); padding:8px 12px; white-space:nowrap; border-radius:8px 8px 0 0;
+  }
+  .tab-btn.active { color:var(--text); background:var(--card); font-weight:700; }
+
+  .tabpanel { display:none; }
+  .tabpanel.active { display:block; }
+
+  .card { background:var(--card); border-radius:12px; padding:14px 16px; margin-bottom:12px; }
+  .card h3 { margin:0 0 10px; font-size:15px; }
+
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+
+  .pill { display:inline-block; background:var(--card2); padding:3px 9px; border-radius:999px; font-size:11px; margin:2px 4px 2px 0; }
+  .row-flex { display:flex; gap:10px; flex-wrap:wrap; }
+  .row-flex .pill { background:var(--card2); }
+
+  .status-badge { font-size:11px; padding:3px 8px; border-radius:999px; text-transform:uppercase; }
+  .status-badge.online { background:#14532d; color:#86efac; }
+  .status-badge.offline { background:#713f12; color:#fde047; }
+  .status-badge.blocked { background:#7f1d1d; color:#fca5a5; }
+  .status-badge.selesai { background:#1e3a5f; color:#93c5fd; }
+
+  .checklist { max-height:160px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:8px; }
+  .checklist label { display:flex; align-items:center; gap:8px; color:var(--text); font-size:13px; margin:4px 0; }
+  .checklist input { width:auto; margin:0; }
+
+  .opt-row { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .opt-row input[type=text] { margin:0; }
+  .opt-row input[type=radio] { width:auto; }
+
+  .muted { color:var(--muted); font-size:12px; }
+  .toast {
+    position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--card2);
+    padding:10px 18px; border-radius:999px; font-size:13px; box-shadow:0 4px 12px rgba(0,0,0,.4); z-index:50;
+  }
+</style>
+</head>
+<body>
+
+<div id="loginBox">
+  <h1>Panel Admin Exambro</h1>
+  <p class="subtitle">Masuk dengan password operator.</p>
+  <input id="passwordInput" type="password" placeholder="Password operator" />
+  <button class="btn-primary" style="width:100%" onclick="login()">Masuk</button>
+  <p id="loginError" style="color:var(--red); font-size:13px;"></p>
+</div>
+
+<div id="app">
+  <h1>Panel Admin Exambro</h1>
+  <p class="subtitle" id="connStatus">—</p>
+
+  <div class="tabs">
+    <button class="tab-btn" data-tab="monitor">Monitor</button>
+    <button class="tab-btn" data-tab="exams">Ujian/Jadwal</button>
+    <button class="tab-btn" data-tab="questions">Bank Soal</button>
+    <button class="tab-btn" data-tab="students">Murid</button>
+    <button class="tab-btn" data-tab="classes">Kelas</button>
+    <button class="tab-btn" data-tab="teachers">Guru &amp; Mapel</button>
+    <button class="tab-btn" data-tab="settings">Pengaturan</button>
+  </div>
+
+  <!-- ================= MONITOR ================= -->
+  <div class="tabpanel" id="tab-monitor">
+    <div class="card">
+      <h3>Monitor Ujian Berjalan</h3>
+      <label>Filter ujian</label>
+      <select id="monitorExamFilter" onchange="renderSessions()"><option value="">Semua ujian</option></select>
+      <div class="row-flex" style="margin:10px 0;">
+        <span class="pill">Total: <b id="mTotal">0</b></span>
+        <span class="pill">🟢 Online: <b id="mOnline">0</b></span>
+        <span class="pill">🟡 Terputus: <b id="mOffline">0</b></span>
+        <span class="pill">🔴 Terkunci: <b id="mBlocked">0</b></span>
+        <span class="pill">✅ Selesai: <b id="mDone">0</b></span>
+      </div>
+      <div id="sessionList"></div>
+      <p class="muted" id="sessionEmpty" style="display:none;">Belum ada siswa yang memulai ujian ini.</p>
+    </div>
+  </div>
+
+  <!-- ================= UJIAN / JADWAL ================= -->
+  <div class="tabpanel" id="tab-exams">
+    <div class="card">
+      <h3 id="examFormTitle">Buat Ujian Baru</h3>
+      <input type="hidden" id="examId" />
+      <label>Judul ujian</label>
+      <input id="examTitle" placeholder="UTS Matematika Kelas 9" />
+
+      <label>Mata pelajaran</label>
+      <select id="examSubject" onchange="renderQuestionChecklist()"></select>
+
+      <label>Kelas peserta</label>
+      <div class="checklist" id="examClassList"></div>
+
+      <label>Waktu mulai</label>
+      <input id="examStart" type="datetime-local" />
+
+      <label>Durasi ujian (menit)</label>
+      <input id="examDuration" type="number" value="60" />
+
+      <label><input type="checkbox" id="examRandomize" style="width:auto;" /> Acak urutan soal</label>
+
+      <label>Pilih soal dari bank soal (sesuai mapel di atas)</label>
+      <div class="checklist" id="examQuestionList"></div>
+
+      <label>Ambang pelanggaran sebelum terkunci (kosongkan = pakai default)</label>
+      <input id="examViolationThreshold" type="number" placeholder="default pengaturan" />
+
+      <label>Menit minimal sebelum boleh submit/keluar</label>
+      <input id="examMinLeave" type="number" placeholder="default pengaturan" />
+
+      <label>Menit maksimal sebelum otomatis disubmit</label>
+      <input id="examMaxDuration" type="number" placeholder="default pengaturan" />
+
+      <label>Mode jaringan untuk siswa</label>
+      <select id="examNetworkMode">
+        <option value="any">Bebas (WiFi atau data seluler)</option>
+        <option value="wifi_only">Wajib WiFi</option>
+        <option value="not_required">Tidak wajib ada jaringan</option>
+      </select>
+
+      <div style="margin-top:10px;">
+        <button class="btn-primary" onclick="saveExam()">Simpan Ujian</button>
+        <button class="btn-muted" onclick="resetExamForm()">Batal / Baru</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Daftar Ujian</h3>
+      <table><thead><tr><th>Judul</th><th>Mulai</th><th>Durasi</th><th></th></tr></thead>
+        <tbody id="examTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ================= BANK SOAL ================= -->
+  <div class="tabpanel" id="tab-questions">
+    <div class="card">
+      <h3 id="questionFormTitle">Tambah Soal</h3>
+      <input type="hidden" id="questionId" />
+      <label>Mata pelajaran</label>
+      <select id="questionSubject"></select>
+      <label>Pertanyaan</label>
+      <textarea id="questionText" rows="3" placeholder="Tulis soal di sini"></textarea>
+      <label>Pilihan jawaban (pilih radio untuk jawaban benar)</label>
+      <div id="optionRows"></div>
+      <div style="margin-top:10px;">
+        <button class="btn-primary" onclick="saveQuestion()">Simpan Soal</button>
+        <button class="btn-muted" onclick="resetQuestionForm()">Batal / Baru</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Daftar Soal</h3>
+      <label>Filter mapel</label>
+      <select id="questionFilterSubject" onchange="loadQuestions()"><option value="">Semua mapel</option></select>
+      <table><thead><tr><th>Pertanyaan</th><th>Mapel</th><th></th></tr></thead>
+        <tbody id="questionTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ================= MURID ================= -->
+  <div class="tabpanel" id="tab-students">
+    <div class="card">
+      <h3 id="studentFormTitle">Tambah Murid</h3>
+      <input type="hidden" id="studentId" />
+      <label>Nama</label><input id="studentName" />
+      <label>NIS / No. Induk (opsional)</label><input id="studentNis" />
+      <label>Kelas</label><select id="studentClass"></select>
+      <button class="btn-primary" onclick="saveStudent()">Simpan</button>
+      <button class="btn-muted" onclick="resetStudentForm()">Batal / Baru</button>
+    </div>
+    <div class="card">
+      <h3>Daftar Murid</h3>
+      <table><thead><tr><th>Nama</th><th>NIS</th><th>Kelas</th><th></th></tr></thead>
+        <tbody id="studentTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ================= KELAS ================= -->
+  <div class="tabpanel" id="tab-classes">
+    <div class="card">
+      <h3 id="classFormTitle">Tambah Kelas</h3>
+      <input type="hidden" id="classId" />
+      <label>Nama kelas</label><input id="className" placeholder="9A" />
+      <button class="btn-primary" onclick="saveClass()">Simpan</button>
+      <button class="btn-muted" onclick="resetClassForm()">Batal / Baru</button>
+    </div>
+    <div class="card">
+      <h3>Daftar Kelas</h3>
+      <table><thead><tr><th>Nama</th><th></th></tr></thead><tbody id="classTableBody"></tbody></table>
+    </div>
+  </div>
+
+  <!-- ================= GURU & MAPEL ================= -->
+  <div class="tabpanel" id="tab-teachers">
+    <div class="card">
+      <h3>Mata Pelajaran</h3>
+      <input type="hidden" id="subjectId" />
+      <label>Nama mapel</label><input id="subjectName" placeholder="Matematika" />
+      <button class="btn-primary" onclick="saveSubject()">Simpan</button>
+      <button class="btn-muted" onclick="resetSubjectForm()">Batal / Baru</button>
+      <table style="margin-top:10px;"><thead><tr><th>Mapel</th><th></th></tr></thead><tbody id="subjectTableBody"></tbody></table>
+    </div>
+    <div class="card">
+      <h3>Guru</h3>
+      <input type="hidden" id="teacherId" />
+      <label>Nama guru</label><input id="teacherName" />
+      <label>Mengajar mapel</label><select id="teacherSubject"></select>
+      <button class="btn-primary" onclick="saveTeacher()">Simpan</button>
+      <button class="btn-muted" onclick="resetTeacherForm()">Batal / Baru</button>
+      <table style="margin-top:10px;"><thead><tr><th>Nama</th><th>Mapel</th><th></th></tr></thead><tbody id="teacherTableBody"></tbody></table>
+    </div>
+  </div>
+
+  <!-- ================= PENGATURAN ================= -->
+  <div class="tabpanel" id="tab-settings">
+    <div class="card">
+      <h3>Pengaturan Default</h3>
+      <p class="muted">Dipakai untuk ujian yang tidak mengisi pengaturan khusus sendiri.</p>
+      <label>Ambang pelanggaran sebelum terkunci</label>
+      <input id="setViolation" type="number" />
+      <label>Menit minimal sebelum boleh submit/keluar</label>
+      <input id="setMinLeave" type="number" />
+      <label>Menit maksimal ujian (otomatis submit setelah ini)</label>
+      <input id="setMaxDuration" type="number" />
+      <label>Mode jaringan default</label>
+      <select id="setNetworkMode">
+        <option value="any">Bebas (WiFi atau data seluler)</option>
+        <option value="wifi_only">Wajib WiFi</option>
+        <option value="not_required">Tidak wajib ada jaringan</option>
+      </select>
+      <label>Ganti password operator (kosongkan kalau tidak ingin ganti)</label>
+      <input id="setNewPassword" type="password" placeholder="Password baru" />
+      <button class="btn-primary" onclick="saveSettings()">Simpan Pengaturan</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let password = localStorage.getItem("exambro_operator_password") || "";
+let ws = null;
+let cache = { classes: [], subjects: [], teachers: [], students: [], questions: [], exams: [], sessions: [] };
+
+// ---------- Auth & API helper ----------
+function login() {
+  password = document.getElementById("passwordInput").value;
+  fetch("/api/operator/login", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  }).then(r => r.json()).then(data => {
+    if (data.ok) {
+      localStorage.setItem("exambro_operator_password", password);
+      enterApp();
+    } else {
+      document.getElementById("loginError").innerText = "Password salah.";
+    }
+  }).catch(() => document.getElementById("loginError").innerText = "Tidak bisa menghubungi server.");
+}
+
+function enterApp() {
+  document.getElementById("loginBox").style.display = "none";
+  document.getElementById("app").style.display = "block";
+  connectWs();
+  initTabs();
+  loadAll();
+}
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method, headers: { "Content-Type": "application/json", "X-Operator-Password": password },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401) { localStorage.removeItem("exambro_operator_password"); location.reload(); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Terjadi kesalahan");
+  return data;
+}
+
+function toast(msg) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.innerText = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2500);
+}
+
+// ---------- Tabs ----------
+function initTabs() {
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tabpanel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    };
+  });
+  document.querySelector(".tab-btn").classList.add("active");
+  document.getElementById("tab-monitor").classList.add("active");
+}
+
+// ---------- WebSocket (monitor real-time) ----------
+function connectWs() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  ws = new WebSocket(`${proto}//${location.host}/ws?password=${encodeURIComponent(password)}`);
+  ws.onopen = () => document.getElementById("connStatus").innerText = "Tersambung — update otomatis.";
+  ws.onclose = () => { document.getElementById("connStatus").innerText = "Terputus, mencoba lagi..."; setTimeout(connectWs, 3000); };
+  ws.onerror = () => ws.close();
+  ws.onmessage = (ev) => {
+    const data = JSON.parse(ev.data);
+    if (data.type === "sessions") { cache.sessions = data.sessions; renderSessions(); }
+  };
+}
+
+// ---------- Load semua data master ----------
+async function loadAll() {
+  const [classes, subjects, teachers, students, exams] = await Promise.all([
+    api("GET", "/api/admin/classes"), api("GET", "/api/admin/subjects"),
+    api("GET", "/api/admin/teachers"), api("GET", "/api/admin/students"),
+    api("GET", "/api/admin/exams"),
+  ]);
+  cache.classes = classes.items; cache.subjects = subjects.items;
+  cache.teachers = teachers.items; cache.students = students.items; cache.exams = exams.items;
+
+  fillSelect("examSubject", cache.subjects); fillSelect("questionSubject", cache.subjects);
+  fillSelect("teacherSubject", cache.subjects); fillSelect("studentClass", cache.classes);
+  fillSelect("questionFilterSubject", cache.subjects, true);
+  fillExamFilter();
+  renderClassChecklist(); renderClassTable(); renderSubjectTable(); renderTeacherTable(); renderStudentTable();
+  renderExamTable();
+  await loadQuestions();
+  renderQuestionChecklist();
+  loadSettings();
+}
+
+function fillSelect(id, items, keepFirst) {
+  const el = document.getElementById(id);
+  const firstOption = keepFirst ? el.querySelector("option") : null;
+  el.innerHTML = "";
+  if (firstOption) el.appendChild(firstOption);
+  items.forEach(it => {
+    const o = document.createElement("option");
+    o.value = it.id; o.innerText = it.name;
+    el.appendChild(o);
+  });
+}
+
+function fillExamFilter() {
+  const el = document.getElementById("monitorExamFilter");
+  el.innerHTML = '<option value="">Semua ujian</option>';
+  cache.exams.forEach(e => {
+    const o = document.createElement("option"); o.value = e.id; o.innerText = e.title; el.appendChild(o);
+  });
+}
+
+// ================= KELAS =================
+function renderClassTable() {
+  document.getElementById("classTableBody").innerHTML = cache.classes.map(c => `
+    <tr><td>${esc(c.name)}</td><td>
+      <button class="btn-sm btn-muted" onclick="editClass('${c.id}')">Edit</button>
+      <button class="btn-sm btn-red" onclick="deleteClass('${c.id}')">Hapus</button>
+    </td></tr>`).join("") || `<tr><td class="muted">Belum ada kelas.</td></tr>`;
+}
+function resetClassForm() { document.getElementById("classId").value = ""; document.getElementById("className").value = ""; document.getElementById("classFormTitle").innerText = "Tambah Kelas"; }
+function editClass(id) {
+  const c = cache.classes.find(x => x.id === id);
+  document.getElementById("classId").value = id; document.getElementById("className").value = c.name;
+  document.getElementById("classFormTitle").innerText = "Edit Kelas";
+}
+async function saveClass() {
+  const id = document.getElementById("classId").value;
+  const name = document.getElementById("className").value.trim();
+  if (!name) return toast("Nama kelas wajib diisi");
+  if (id) await api("PUT", `/api/admin/classes/${id}`, { name }); else await api("POST", "/api/admin/classes", { name });
+  resetClassForm(); await loadAll(); toast("Kelas disimpan");
+}
+async function deleteClass(id) { if (!confirm("Hapus kelas ini?")) return; await api("DELETE", `/api/admin/classes/${id}`); await loadAll(); }
+
+// ================= MAPEL =================
+function renderSubjectTable() {
+  document.getElementById("subjectTableBody").innerHTML = cache.subjects.map(s => `
+    <tr><td>${esc(s.name)}</td><td>
+      <button class="btn-sm btn-muted" onclick="editSubject('${s.id}')">Edit</button>
+      <button class="btn-sm btn-red" onclick="deleteSubject('${s.id}')">Hapus</button>
+    </td></tr>`).join("") || `<tr><td class="muted">Belum ada mapel.</td></tr>`;
+}
+function resetSubjectForm() { document.getElementById("subjectId").value = ""; document.getElementById("subjectName").value = ""; }
+function editSubject(id) {
+  const s = cache.subjects.find(x => x.id === id);
+  document.getElementById("subjectId").value = id; document.getElementById("subjectName").value = s.name;
+}
+async function saveSubject() {
+  const id = document.getElementById("subjectId").value;
+  const name = document.getElementById("subjectName").value.trim();
+  if (!name) return toast("Nama mapel wajib diisi");
+  if (id) await api("PUT", `/api/admin/subjects/${id}`, { name }); else await api("POST", "/api/admin/subjects", { name });
+  resetSubjectForm(); await loadAll(); toast("Mapel disimpan");
+}
+async function deleteSubject(id) { if (!confirm("Hapus mapel ini?")) return; await api("DELETE", `/api/admin/subjects/${id}`); await loadAll(); }
+
+// ================= GURU =================
+function renderTeacherTable() {
+  document.getElementById("teacherTableBody").innerHTML = cache.teachers.map(t => `
+    <tr><td>${esc(t.name)}</td><td>${esc(subjectName(t.subjectId))}</td><td>
+      <button class="btn-sm btn-muted" onclick="editTeacher('${t.id}')">Edit</button>
+      <button class="btn-sm btn-red" onclick="deleteTeacher('${t.id}')">Hapus</button>
+    </td></tr>`).join("") || `<tr><td colspan="3" class="muted">Belum ada guru.</td></tr>`;
+}
+function resetTeacherForm() { document.getElementById("teacherId").value = ""; document.getElementById("teacherName").value = ""; }
+function editTeacher(id) {
+  const t = cache.teachers.find(x => x.id === id);
+  document.getElementById("teacherId").value = id; document.getElementById("teacherName").value = t.name;
+  document.getElementById("teacherSubject").value = t.subjectId;
+}
+async function saveTeacher() {
+  const id = document.getElementById("teacherId").value;
+  const name = document.getElementById("teacherName").value.trim();
+  const subjectId = document.getElementById("teacherSubject").value;
+  if (!name) return toast("Nama guru wajib diisi");
+  const payload = { name, subjectId };
+  if (id) await api("PUT", `/api/admin/teachers/${id}`, payload); else await api("POST", "/api/admin/teachers", payload);
+  resetTeacherForm(); await loadAll(); toast("Guru disimpan");
+}
+async function deleteTeacher(id) { if (!confirm("Hapus guru ini?")) return; await api("DELETE", `/api/admin/teachers/${id}`); await loadAll(); }
+
+// ================= MURID =================
+function renderStudentTable() {
+  document.getElementById("studentTableBody").innerHTML = cache.students.map(s => `
+    <tr><td>${esc(s.name)}</td><td>${esc(s.nis||"-")}</td><td>${esc(className(s.classId))}</td><td>
+      <button class="btn-sm btn-muted" onclick="editStudent('${s.id}')">Edit</button>
+      <button class="btn-sm btn-red" onclick="deleteStudent('${s.id}')">Hapus</button>
+    </td></tr>`).join("") || `<tr><td colspan="4" class="muted">Belum ada murid.</td></tr>`;
+}
+function resetStudentForm() {
+  document.getElementById("studentId").value = ""; document.getElementById("studentName").value = ""; document.getElementById("studentNis").value = "";
+  document.getElementById("studentFormTitle").innerText = "Tambah Murid";
+}
+function editStudent(id) {
+  const s = cache.students.find(x => x.id === id);
+  document.getElementById("studentId").value = id; document.getElementById("studentName").value = s.name;
+  document.getElementById("studentNis").value = s.nis || ""; document.getElementById("studentClass").value = s.classId || "";
+  document.getElementById("studentFormTitle").innerText = "Edit Murid";
+}
+async function saveStudent() {
+  const id = document.getElementById("studentId").value;
+  const name = document.getElementById("studentName").value.trim();
+  if (!name) return toast("Nama murid wajib diisi");
+  const payload = { name, nis: document.getElementById("studentNis").value.trim(), classId: document.getElementById("studentClass").value };
+  if (id) await api("PUT", `/api/admin/students/${id}`, payload); else await api("POST", "/api/admin/students", payload);
+  resetStudentForm(); await loadAll(); toast("Murid disimpan");
+}
+async function deleteStudent(id) { if (!confirm("Hapus murid ini?")) return; await api("DELETE", `/api/admin/students/${id}`); await loadAll(); }
+
+// ================= BANK SOAL =================
+function renderOptionRows(options, correctIndex) {
+  const opts = options && options.length === 4 ? options : ["", "", "", ""];
+  const correct = correctIndex ?? 0;
+  document.getElementById("optionRows").innerHTML = opts.map((val, i) => `
+    <div class="opt-row">
+      <input type="radio" name="correctOpt" value="${i}" ${i === correct ? "checked" : ""} />
+      <input type="text" id="opt${i}" value="${esc(val)}" placeholder="Pilihan ${i + 1}" />
+    </div>`).join("");
+}
+function resetQuestionForm() {
+  document.getElementById("questionId").value = ""; document.getElementById("questionText").value = "";
+  document.getElementById("questionFormTitle").innerText = "Tambah Soal";
+  renderOptionRows();
+}
+async function loadQuestions() {
+  const subjectId = document.getElementById("questionFilterSubject").value;
+  const q = subjectId ? `?subjectId=${subjectId}` : "";
+  const res = await api("GET", "/api/admin/questions" + q);
+  cache.questions = res.items;
+  document.getElementById("questionTableBody").innerHTML = cache.questions.map(q => `
+    <tr><td>${esc(q.text).slice(0,80)}</td><td>${esc(subjectName(q.subjectId))}</td><td>
+      <button class="btn-sm btn-muted" onclick="editQuestion('${q.id}')">Edit</button>
+      <button class="btn-sm btn-red" onclick="deleteQuestion('${q.id}')">Hapus</button>
+    </td></tr>`).join("") || `<tr><td colspan="3" class="muted">Belum ada soal.</td></tr>`;
+}
+function editQuestion(id) {
+  const q = cache.questions.find(x => x.id === id);
+  document.getElementById("questionId").value = id; document.getElementById("questionText").value = q.text;
+  document.getElementById("questionSubject").value = q.subjectId;
+  renderOptionRows(q.options, q.correctIndex);
+  document.getElementById("questionFormTitle").innerText = "Edit Soal";
+}
+async function saveQuestion() {
+  const id = document.getElementById("questionId").value;
+  const text = document.getElementById("questionText").value.trim();
+  const subjectId = document.getElementById("questionSubject").value;
+  const options = [0,1,2,3].map(i => document.getElementById("opt"+i).value.trim());
+  const correctIndex = parseInt(document.querySelector('input[name=correctOpt]:checked')?.value ?? "0", 10);
+  if (!text || options.some(o => !o)) return toast("Soal dan 4 pilihan wajib diisi");
+  const payload = { text, subjectId, options, correctIndex };
+  if (id) await api("PUT", `/api/admin/questions/${id}`, payload); else await api("POST", "/api/admin/questions", payload);
+  resetQuestionForm(); await loadQuestions(); renderQuestionChecklist(); toast("Soal disimpan");
+}
+async function deleteQuestion(id) { if (!confirm("Hapus soal ini?")) return; await api("DELETE", `/api/admin/questions/${id}`); await loadQuestions(); renderQuestionChecklist(); }
+renderOptionRows();
+
+// ================= UJIAN / JADWAL =================
+function renderClassChecklist() {
+  document.getElementById("examClassList").innerHTML = cache.classes.map(c => `
+    <label><input type="checkbox" value="${c.id}" class="examClassChk" /> ${esc(c.name)}</label>`).join("")
+    || `<span class="muted">Belum ada kelas — buat dulu di tab Kelas.</span>`;
+}
+async function renderQuestionChecklist() {
+  const subjectId = document.getElementById("examSubject").value;
+  const list = subjectId ? cache.questions.filter(q => q.subjectId === subjectId) : [];
+  // pastikan cache.questions memuat semua mapel (bukan hanya filter tab Bank Soal)
+  if (!subjectId) { document.getElementById("examQuestionList").innerHTML = `<span class="muted">Pilih mapel dulu.</span>`; return; }
+  const all = await api("GET", `/api/admin/questions?subjectId=${subjectId}`);
+  document.getElementById("examQuestionList").innerHTML = all.items.map(q => `
+    <label><input type="checkbox" value="${q.id}" class="examQuestionChk" /> ${esc(q.text).slice(0,70)}</label>`).join("")
+    || `<span class="muted">Belum ada soal untuk mapel ini.</span>`;
+}
+function renderExamTable() {
+  document.getElementById("examTableBody").innerHTML = cache.exams.map(e => `
+    <tr><td>${esc(e.title)}</td><td>${new Date(e.startTime).toLocaleString("id-ID")}</td><td>${e.durationMinutes} mnt</td><td>
+      <button class="btn-sm btn-muted" onclick="editExam('${e.id}')">Edit</button>
+      <button class="btn-sm btn-red" onclick="deleteExam('${e.id}')">Hapus</button>
+      <div class="muted">ID ujian (untuk APK): <code>${e.id}</code></div>
+    </td></tr>`).join("") || `<tr><td colspan="4" class="muted">Belum ada ujian.</td></tr>`;
+}
+function resetExamForm() {
+  document.getElementById("examId").value = ""; document.getElementById("examTitle").value = "";
+  document.getElementById("examStart").value = ""; document.getElementById("examDuration").value = "60";
+  document.getElementById("examRandomize").checked = false;
+  document.getElementById("examViolationThreshold").value = ""; document.getElementById("examMinLeave").value = "";
+  document.getElementById("examMaxDuration").value = ""; document.getElementById("examNetworkMode").value = "any";
+  document.querySelectorAll(".examClassChk").forEach(c => c.checked = false);
+  document.getElementById("examFormTitle").innerText = "Buat Ujian Baru";
+  renderQuestionChecklist();
+}
+async function editExam(id) {
+  const e = cache.exams.find(x => x.id === id);
+  document.getElementById("examId").value = id; document.getElementById("examTitle").value = e.title;
+  document.getElementById("examSubject").value = e.subjectId;
+  const dt = new Date(e.startTime);
+  document.getElementById("examStart").value = new Date(dt.getTime() - dt.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  document.getElementById("examDuration").value = e.durationMinutes;
+  document.getElementById("examRandomize").checked = !!e.randomizeQuestions;
+  document.getElementById("examViolationThreshold").value = e.violationThreshold ?? "";
+  document.getElementById("examMinLeave").value = e.minLeaveMinutes ?? "";
+  document.getElementById("examMaxDuration").value = e.maxDurationMinutes ?? "";
+  document.getElementById("examNetworkMode").value = e.networkMode || "any";
+  await renderQuestionChecklist();
+  document.querySelectorAll(".examClassChk").forEach(c => c.checked = (e.classIds||[]).includes(c.value));
+  document.querySelectorAll(".examQuestionChk").forEach(c => c.checked = (e.questionIds||[]).includes(c.value));
+  document.getElementById("examFormTitle").innerText = "Edit Ujian";
+}
+async function saveExam() {
+  const id = document.getElementById("examId").value;
+  const title = document.getElementById("examTitle").value.trim();
+  const subjectId = document.getElementById("examSubject").value;
+  const startVal = document.getElementById("examStart").value;
+  if (!title || !startVal) return toast("Judul dan waktu mulai wajib diisi");
+  const classIds = Array.from(document.querySelectorAll(".examClassChk:checked")).map(c => c.value);
+  const questionIds = Array.from(document.querySelectorAll(".examQuestionChk:checked")).map(c => c.value);
+  if (!questionIds.length) return toast("Pilih minimal 1 soal");
+
+  const payload = {
+    title, subjectId, classIds, questionIds,
+    startTime: new Date(startVal).getTime(),
+    durationMinutes: parseInt(document.getElementById("examDuration").value || "60", 10),
+    randomizeQuestions: document.getElementById("examRandomize").checked,
+    violationThreshold: numOrNull(document.getElementById("examViolationThreshold").value),
+    minLeaveMinutes: numOrNull(document.getElementById("examMinLeave").value),
+    maxDurationMinutes: numOrNull(document.getElementById("examMaxDuration").value),
+    networkMode: document.getElementById("examNetworkMode").value,
+  };
+  if (id) await api("PUT", `/api/admin/exams/${id}`, payload); else await api("POST", "/api/admin/exams", payload);
+  resetExamForm(); await loadAll(); toast("Ujian disimpan");
+}
+async function deleteExam(id) { if (!confirm("Hapus ujian ini? Sesi siswa terkait juga tidak akan termonitor lagi.")) return; await api("DELETE", `/api/admin/exams/${id}`); await loadAll(); }
+function numOrNull(v) { return v === "" || v === null || v === undefined ? null : parseInt(v, 10); }
+
+// ================= MONITOR =================
+function renderSessions() {
+  const filterId = document.getElementById("monitorExamFilter").value;
+  const items = filterId ? cache.sessions.filter(s => s.examId === filterId) : cache.sessions;
+  const list = document.getElementById("sessionList");
+  document.getElementById("sessionEmpty").style.display = items.length ? "none" : "block";
+
+  let online=0, offline=0, blocked=0, done=0;
+  list.innerHTML = items.sort((a,b)=>b.lastSeen-a.lastSeen).map(s => {
+    if (s.status === "online") online++;
+    if (s.status === "offline") offline++;
+    if (s.status === "blocked") blocked++;
+    if (s.status === "selesai") done++;
+    const history = (s.history||[]).slice().reverse().map(h => `<div>${new Date(h.time).toLocaleTimeString("id-ID")} — ${esc(h.reason)}</div>`).join("");
+    return `
+      <div class="card" style="margin-bottom:8px;">
+        <div class="row-flex" style="justify-content:space-between;align-items:center;">
+          <div>
+            <b>${esc(s.studentName)}</b> — <span class="muted">${esc(s.examTitle)}</span>
+            <div class="muted">Pelanggaran: ${s.violationCount} · Terakhir aktif: ${new Date(s.lastSeen).toLocaleTimeString("id-ID")}${s.score!==null?(' · Skor: '+s.score):''}</div>
+          </div>
+          <span class="status-badge ${s.status}">${labelStatus(s.status)}</span>
+        </div>
+        <div style="margin-top:8px;">
+          <button class="btn-sm btn-green" onclick="unblockSession('${s.sessionId}')">Buka Kunci</button>
+          <button class="btn-sm btn-muted" onclick="resetSessionViolation('${s.sessionId}')">Reset Pelanggaran</button>
+        </div>
+        <div class="muted" style="margin-top:6px; max-height:80px; overflow-y:auto;">${history}</div>
+      </div>`;
+  }).join("");
+
+  document.getElementById("mTotal").innerText = items.length;
+  document.getElementById("mOnline").innerText = online;
+  document.getElementById("mOffline").innerText = offline;
+  document.getElementById("mBlocked").innerText = blocked;
+  document.getElementById("mDone").innerText = done;
+}
+function labelStatus(s) { return { online:"Online", offline:"Terputus", blocked:"Terkunci", selesai:"Selesai" }[s] || s; }
+async function unblockSession(id) { await api("POST", `/api/admin/sessions/${id}/unblock`); toast("Dibuka"); }
+async function resetSessionViolation(id) { await api("POST", `/api/admin/sessions/${id}/reset-violations`); toast("Direset"); }
+
+// ================= PENGATURAN =================
+async function loadSettings() {
+  const res = await api("GET", "/api/admin/settings");
+  const s = res.settings;
+  document.getElementById("setViolation").value = s.defaultViolationThreshold;
+  document.getElementById("setMinLeave").value = s.defaultMinLeaveMinutes;
+  document.getElementById("setMaxDuration").value = s.defaultMaxDurationMinutes;
+  document.getElementById("setNetworkMode").value = s.defaultNetworkMode;
+}
+async function saveSettings() {
+  const payload = {
+    defaultViolationThreshold: parseInt(document.getElementById("setViolation").value || "3", 10),
+    defaultMinLeaveMinutes: parseInt(document.getElementById("setMinLeave").value || "10", 10),
+    defaultMaxDurationMinutes: parseInt(document.getElementById("setMaxDuration").value || "90", 10),
+    defaultNetworkMode: document.getElementById("setNetworkMode").value,
+    newOperatorPassword: document.getElementById("setNewPassword").value || null,
+  };
+  await api("PUT", "/api/admin/settings", payload);
+  if (payload.newOperatorPassword) {
+    password = payload.newOperatorPassword;
+    localStorage.setItem("exambro_operator_password", password);
+    document.getElementById("setNewPassword").value = "";
+  }
+  toast("Pengaturan disimpan");
+}
+
+// ---------- Util ----------
+function subjectName(id) { return cache.subjects.find(s => s.id === id)?.name || "-"; }
+function className(id) { return cache.classes.find(c => c.id === id)?.name || "-"; }
+function esc(str) { const d = document.createElement("div"); d.innerText = str ?? ""; return d.innerHTML; }
+
+// ---------- Auto-login kalau password tersimpan ----------
+if (password) {
+  fetch("/api/operator/login", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({password}) })
+    .then(r => r.json()).then(data => { if (data.ok) enterApp(); });
+}
+</script>
+</body>
+</html>

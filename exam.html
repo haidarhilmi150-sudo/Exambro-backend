@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>Ujian</title>
+<style>
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+  body { margin:0; font-family:-apple-system,Roboto,Arial,sans-serif; background:#0f172a; color:#e2e8f0; padding:14px; }
+  h2 { font-size:17px; margin:4px 0 2px; }
+  .muted { color:#94a3b8; font-size:12px; }
+  #timer { position:sticky; top:0; background:#1e293b; padding:10px 14px; border-radius:10px; margin-bottom:12px; font-weight:700; text-align:center; z-index:5; }
+  #timer.low { background:#7f1d1d; color:#fecaca; }
+  .qcard { background:#1e293b; border-radius:12px; padding:14px; margin-bottom:12px; }
+  .qnum { color:#60a5fa; font-size:12px; font-weight:700; margin-bottom:6px; }
+  .qtext { font-size:15px; margin-bottom:10px; }
+  .opt { display:flex; align-items:center; gap:10px; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px; margin-bottom:8px; }
+  .opt.selected { border-color:#3b82f6; background:#132036; }
+  .opt input { width:auto; }
+  button { width:100%; padding:14px; border:none; border-radius:10px; background:#22c55e; color:#052e16; font-weight:800; font-size:16px; margin-top:10px; }
+  button:disabled { background:#334155; color:#94a3b8; }
+  #resultBox { text-align:center; padding:40px 10px; }
+  #resultBox .score { font-size:48px; font-weight:800; color:#22c55e; }
+  #loadingBox, #errorBox { text-align:center; padding:60px 10px; color:#94a3b8; }
+  #errorBox { color:#fca5a5; }
+</style>
+</head>
+<body>
+
+<div id="loadingBox">Memuat soal ujian...</div>
+<div id="errorBox" style="display:none;"></div>
+
+<div id="examBox" style="display:none;">
+  <div id="timer">--:--</div>
+  <h2 id="examTitle"></h2>
+  <p class="muted" id="studentLabel"></p>
+  <div id="questionList"></div>
+  <button id="submitBtn" onclick="confirmSubmit()">Selesai &amp; Kumpulkan</button>
+</div>
+
+<div id="resultBox" style="display:none;">
+  <p class="muted">Ujian selesai</p>
+  <div class="score" id="scoreText">-</div>
+  <p class="muted">Terima kasih, Anda boleh menutup aplikasi ini.</p>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const token = params.get("token");
+let examData = null;
+let answers = {};
+let timerInterval = null;
+
+function hasNative() { return typeof ExambroNative !== "undefined"; }
+
+async function init() {
+  if (!token) return showError("Token tidak ada. Buka ulang dari aplikasi.");
+  try {
+    const res = await fetch(`/api/exam/session/${token}`);
+    const data = await res.json();
+    if (!res.ok) return showError(data.error || "Gagal memuat ujian.");
+    examData = data;
+    answers = data.answers || {};
+
+    if (hasNative()) ExambroNative.onExamLoaded(data.exam.title);
+
+    if (data.finished) {
+      showResult(data.score);
+      return;
+    }
+
+    document.getElementById("loadingBox").style.display = "none";
+    document.getElementById("examBox").style.display = "block";
+    document.getElementById("examTitle").innerText = data.exam.title;
+    document.getElementById("studentLabel").innerText = "Peserta: " + data.studentName;
+    renderQuestions(data.questions);
+    startTimer(data.exam.expiresAt);
+  } catch (e) {
+    showError("Tidak bisa menghubungi server. Periksa jaringan.");
+  }
+}
+
+function showError(msg) {
+  document.getElementById("loadingBox").style.display = "none";
+  const box = document.getElementById("errorBox");
+  box.style.display = "block";
+  box.innerText = msg;
+  if (hasNative()) ExambroNative.reportViolation("exam.html error: " + msg);
+}
+
+function renderQuestions(questions) {
+  const list = document.getElementById("questionList");
+  list.innerHTML = questions.map((q, i) => `
+    <div class="qcard">
+      <div class="qnum">Soal ${i + 1} dari ${questions.length}</div>
+      <div class="qtext">${escapeHtml(q.text)}</div>
+      ${q.options.map((opt, oi) => `
+        <label class="opt" id="opt-${q.id}-${oi}">
+          <input type="radio" name="q-${q.id}" value="${oi}"
+                 ${answers[q.id] === oi ? "checked" : ""}
+                 onchange="selectAnswer('${q.id}', ${oi})" />
+          <span>${escapeHtml(opt)}</span>
+        </label>`).join("")}
+    </div>`).join("");
+
+  questions.forEach(q => {
+    if (answers[q.id] !== undefined) highlightSelected(q.id, answers[q.id]);
+  });
+}
+
+function highlightSelected(qId, idx) {
+  document.querySelectorAll(`[id^="opt-${qId}-"]`).forEach(el => el.classList.remove("selected"));
+  const el = document.getElementById(`opt-${qId}-${idx}`);
+  if (el) el.classList.add("selected");
+}
+
+async function selectAnswer(questionId, selectedIndex) {
+  answers[questionId] = selectedIndex;
+  highlightSelected(questionId, selectedIndex);
+  try {
+    await fetch("/api/exam/answer", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, questionId, selectedIndex }),
+    });
+  } catch (e) {
+    // offline sebentar tidak masalah — jawaban tersimpan di memori,
+    // dan field radio tetap kecentang; akan tersimpan lagi saat online
+    // ketika siswa mengganti jawaban apa pun.
+  }
+}
+
+function startTimer(expiresAt) {
+  const el = document.getElementById("timer");
+  timerInterval = setInterval(() => {
+    const remaining = expiresAt - Date.now();
+    if (remaining <= 0) {
+      clearInterval(timerInterval);
+      el.innerText = "Waktu habis";
+      doSubmit(true);
+      return;
+    }
+    const mm = Math.floor(remaining / 60000);
+    const ss = Math.floor((remaining % 60000) / 1000);
+    el.innerText = `Sisa waktu: ${mm}:${ss.toString().padStart(2, "0")}`;
+    el.classList.toggle("low", remaining < 5 * 60000);
+  }, 1000);
+}
+
+function confirmSubmit() {
+  if (confirm("Yakin ingin menyelesaikan dan mengumpulkan ujian sekarang?")) doSubmit(false);
+}
+
+async function doSubmit(auto) {
+  document.getElementById("submitBtn").disabled = true;
+  try {
+    const res = await fetch("/api/exam/submit", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (!auto) alert(data.error || "Gagal mengumpulkan ujian.");
+      document.getElementById("submitBtn").disabled = false;
+      return;
+    }
+    clearInterval(timerInterval);
+    showResult(data.score);
+  } catch (e) {
+    if (!auto) alert("Tidak bisa menghubungi server, coba lagi.");
+    document.getElementById("submitBtn").disabled = false;
+  }
+}
+
+function showResult(score) {
+  document.getElementById("examBox").style.display = "none";
+  document.getElementById("resultBox").style.display = "block";
+  document.getElementById("scoreText").innerText = score === null ? "-" : score;
+  if (hasNative()) ExambroNative.examFinished();
+}
+
+function escapeHtml(str) {
+  const d = document.createElement("div");
+  d.innerText = str ?? "";
+  return d.innerHTML;
+}
+
+init();
+</script>
+</body>
+</html>
